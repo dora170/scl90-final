@@ -1,3 +1,9 @@
+import streamlit as st, pandas as pd, datetime
+# ===== 新增：内存存储 =====
+if 'answers' not in st.session_state:
+    st.session_state.answers = {}
+if 'total' not in st.session_state:
+    st.session_state.total = 0
 import streamlit as st
 import pandas as pd
 
@@ -110,3 +116,66 @@ if st.button("提交"):
     df["总分"] = total
     df.to_csv("answers.csv", index=False, mode='a', header=not pd.io.common.file_exists("answers.csv"))
     st.info("结果已保存到 answers.csv")
+    # ===== 把数据写进内存 =====
+    st.session_state.answers = answers.copy()
+    st.session_state.total   = total
+    # ===== 详细报告下载 =====
+        if st.button("生成详细 PDF 报告"):
+        if st.session_state.answers:          # 有数据才生成
+            pdf_path = make_pdf_report(st.session_state.total, st.session_state.answers)
+            with open(pdf_path, "rb") as f:
+                st.download_button("📥 下载详细报告", data=f, file_name=pdf_path, mime="application/pdf")
+        else:
+            st.warning("请先提交问卷，再生成报告！")
+        with open(pdf_path, "rb") as f:
+            st.download_button(
+                label="📥 下载详细报告",
+                data=f,
+                file_name=pdf_path,
+                mime="application/pdf"
+            )
+        st.caption("下载后截图发我，帮你解读！")
+    st.write("---")   # 分隔线
+    st.info("若报告对你有帮助，可扫码打赏 9.9 元，支持我们继续优化！")
+    st.image("pay9_9.jpg", width=200)
+# ========== PDF 报告生成 ==========
+from docx import Document
+from docx2pdf import convert
+import os, datetime
+
+def make_pdf_report(total, answers, user_id=""):
+    doc = Document()
+    doc.add_heading('SCL-90 详细报告', 0)
+    doc.add_paragraph(f'生成时间：{datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}')
+    doc.add_paragraph(f'总分：{total} 分')
+
+    factors = {
+        "躯体化": [1, 4, 12, 27, 40, 42, 48, 49, 52, 53, 56, 58],
+        "强迫": [3, 9, 10, 28, 38, 45, 46, 51, 55, 65],
+        "人际敏感": [6, 21, 34, 36, 37, 41, 61, 69, 73],
+        "抑郁": [5, 14, 15, 20, 22, 26, 29, 30, 31, 32, 54, 71, 79],
+        "焦虑": [2, 17, 23, 33, 39, 57, 72, 78, 80, 86]
+    }
+    doc.add_heading('各因子得分', level=1)
+    for name, idx in factors.items():
+        score = sum([int(answers[questions[i-1]]) for i in idx if i <= len(questions)])
+        doc.add_paragraph(f'{name}：{score} 分', style='List Bullet')
+
+    if total < 30:
+        interpret = "整体心理状态良好，继续保持！"
+    elif total < 60:
+        interpret = "有轻度不适，建议适当放松、运动，必要时与朋友倾诉。"
+    else:
+        interpret = "感到明显困扰，建议寻求学校心理中心或专业帮助。"
+    doc.add_heading('结果解读', level=1)
+    doc.add_paragraph(interpret)
+    doc.add_heading('自助建议', level=1)
+    doc.add_paragraph('1. 每天 30 min 有氧运动\n2. 睡前 10 min 呼吸放松\n3. 记录 3 件今日小确幸\n4. 若 2 周无改善，请联系校心理中心')
+    doc.add_paragraph('---')
+    doc.add_paragraph('本报告由系统自动生成，仅供参考，不能替代专业诊断。')
+    doc.add_paragraph('如遇紧急情况，请拨打 400-161-9995（24h）或联系本校心理中心。')
+
+    filename = f"report_{user_id or datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
+    doc.save(f"{filename}.docx")
+    convert(f"{filename}.docx")
+    return f"{filename}.pdf"
